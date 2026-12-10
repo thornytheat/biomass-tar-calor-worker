@@ -5,7 +5,11 @@ from biomass_tar_calor.catalyst_step_acc.contracts import (
     PolicyFenceError,
     StepCommitOutcome,
 )
-from biomass_tar_calor.catalyst_step_acc.service import CatalystStepAccService
+from biomass_tar_calor.catalyst_step_acc.service import (
+    CatalystStepAccService,
+    apply_grad_shards,
+    compute_grad_shard_for_state,
+)
 
 __all__ = [
     "AccumulatorConfig",
@@ -14,4 +18,6 @@ __all__ = [
     "MicroBatchGradShard",
     "PolicyFenceError",
     "StepCommitOutcome",
+    "apply_grad_shards",
+    "compute_grad_shard_for_state",
 ]

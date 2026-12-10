@@ -24,6 +24,11 @@ class SlagOutlierGateService:
     def active_policy_version(self) -> int:
         return self._policy.policy_version
 
+    @property
+    def policy(self) -> SlagGatePolicy:
+        """Immutable snapshot of the active policy for lock-free per-commit evaluation."""
+        return self._policy
+
     def update_policy(self, new_policy: SlagGatePolicy) -> None:
         if new_policy.policy_version < self._policy.policy_version:
             raise StalePolicyVersionError(self._policy.policy_version, new_policy.policy_version)

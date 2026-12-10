@@ -3,9 +3,12 @@ from __future__ import annotations
 from pathlib import Path
 import tempfile
 import unittest
+from dataclasses import replace
 
 from biomass_tar_calor.catalyst_step_acc.contracts import CalorificModelState
 from biomass_tar_calor.gasifier_ckpt_db import (
+    BatchAlreadyRetractedError,
+    BatchNotFoundError,
     CommitBatchRequest,
     GasifierCkptDbService,
     IdempotencyMismatchError,
@@ -175,6 +178,50 @@ class TestGasifierCkptDb(unittest.TestCase):
             self.db.retract_reactor_batch("b-once")
         with self.assertRaises(ValueError):
             self.db.rollback_to_version(99)
+
+    def test_missing_and_duplicate_retraction_raise_distinct_errors_without_mutation(self) -> None:
+        self.db.commit_batch(self._request("b-dup", "d-dup", expected_version=0))
+        self.db.retract_reactor_batch("b-dup")
+        head_before = self.db.get_latest_version()
+        versions_before = len(self.db.list_versions(limit=100))
+
+        with self.assertRaises(BatchNotFoundError) as missing:
+            self.db.retract_reactor_batch("never-seen")
+        with self.assertRaises(BatchAlreadyRetractedError) as duplicate:
+            self.db.retract_reactor_batch("b-dup")
+
+        self.assertNotEqual(type(missing.exception), type(duplicate.exception))
+        self.assertEqual(missing.exception.code, "BatchNotFoundError")
+        self.assertEqual(duplicate.exception.code, "BatchAlreadyRetractedError")
+        # Neither failed retraction rewrote the active checkpoint.
+        self.assertEqual(self.db.get_latest_version(), head_before)
+        self.assertEqual(len(self.db.list_versions(limit=100)), versions_before)
+        self.assertEqual(
+            [row.version for row in self.db.list_versions(limit=100) if row.status == "active"],
+            [head_before.version],
+        )
+
+    def test_non_tail_retraction_keeps_newest_valid_posting(self) -> None:
+        self.db.commit_batch(self._request("b-1", "d1", expected_version=0, step=1))
+        self.db.commit_batch(self._request("b-2", "d2", expected_version=1, step=2))
+        v3 = self.db.commit_batch(self._request("b-3", "d3", expected_version=2, step=3))
+
+        rep = self.db.retract_reactor_batch("b-1", reason="late_fault")
+        # Retracting a non-tail batch must not rewind the head to b-1's parent (genesis).
+        self.assertEqual(rep.restored_model_state.weights, v3.version_row.model_state.weights)
+        self.assertEqual(rep.restored_model_state.step, v3.version_row.model_state.step)
+
+    def test_replay_returns_stored_receipt_and_never_new_version(self) -> None:
+        req = replace(self._request("b-receipt", "d-r", expected_version=0), receipt={"marker": "orig"})
+        first = self.db.commit_batch(req)
+        self.db.commit_batch(self._request("b-next", "d-n", expected_version=1, step=2))
+        # A replay with a stale expected_version still returns the stored receipt.
+        replay_req = replace(req, expected_version=0)
+        replay = self.db.commit_batch(replay_req)
+        self.assertTrue(replay.idempotent_replay)
+        self.assertEqual(replay.version_row.version, first.version_row.version)
+        self.assertEqual(replay.receipt["marker"], "orig")
+        self.assertEqual(len(self.db.list_versions(limit=100)), 3)
 
 
 if __name__ == "__main__":

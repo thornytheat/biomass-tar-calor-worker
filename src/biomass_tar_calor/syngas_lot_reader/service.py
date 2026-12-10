@@ -148,6 +148,16 @@ class SyngasLotReaderService:
         if micro_batch_size <= 0:
             raise ValueError("micro_batch_size must be positive")
         report = self.filter_and_order(records, policy)
+        return self.slice_report(report, micro_batch_size)
+
+    def slice_report(
+        self,
+        report: LotReaderReport,
+        micro_batch_size: int,
+    ) -> list[SlicedReactorBatch]:
+        """Slice an already-filtered report, avoiding a second mask/dedup pass."""
+        if micro_batch_size <= 0:
+            raise ValueError("micro_batch_size must be positive")
         total_masked = (
             len(report.purge_excluded_ids)
             + len(report.padding_excluded_ids)

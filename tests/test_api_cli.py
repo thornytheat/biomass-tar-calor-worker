@@ -85,6 +85,32 @@ class TestApiAndCli(unittest.TestCase):
         self.assertEqual(code_conflict, 409)
         self.assertEqual(err["code"], "StalePolicyVersionError")
 
+    def test_retract_endpoint_distinguishes_missing_and_duplicate(self) -> None:
+        commit_body = {
+            "batch_key": "api-retract-01",
+            "window_start_ts": self.sample_payload["window_start_ts"],
+            "window_cutoff_ts": self.sample_payload["window_cutoff_ts"],
+            "lots": self.sample_payload["lots"],
+        }
+        self.assertEqual(self.router.dispatch("POST", "/api/v1/gasifier/commit", commit_body)[0], 200)
+        self.assertEqual(
+            self.router.dispatch("POST", "/api/v1/gasifier/retract", {"batch_key": "api-retract-01"})[0], 200
+        )
+        _, head_before = self.router.dispatch("GET", "/api/v1/gasifier/versions")
+        code_dup, dup = self.router.dispatch("POST", "/api/v1/gasifier/retract", {"batch_key": "api-retract-01"})
+        self.assertEqual(code_dup, 409)
+        self.assertEqual(dup["code"], "BatchAlreadyRetractedError")
+
+        code_missing, missing = self.router.dispatch("POST", "/api/v1/gasifier/retract", {"batch_key": "ghost"})
+        self.assertEqual(code_missing, 404)
+        self.assertEqual(missing["code"], "BatchNotFoundError")
+
+        _, head_after = self.router.dispatch("GET", "/api/v1/gasifier/versions")
+        self.assertEqual(
+            [v for v in head_before["versions"] if v["status"] == "active"],
+            [v for v in head_after["versions"] if v["status"] == "active"],
+        )
+
     def test_ephemeral_localhost_http_server_smoke(self) -> None:
         server = build_http_server("127.0.0.1", 0, self.pipeline)
         port = server.server_address[1]

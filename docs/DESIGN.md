@@ -50,7 +50,13 @@ Each micro-batch emits a `MicroBatchGradShard` holding exact `Decimal` sums of w
 
 ### 3.5 SQLite WAL Checkpointing & Isolation (`gasifier_ckpt_db`)
 
-All mutations run inside `BEGIN IMMEDIATE` transactions with `PRAGMA foreign_keys = ON` and `PRAGMA journal_mode = WAL` (for file-backed databases). Commits verify `expected_version` against the latest row in `gasifier_versions` and enforce idempotency on `reactor_batches(batch_key, payload_digest)`. Rollback and retraction record a new active checkpoint row, mark invalidated batches, and increment `policy_version` monotonically so stale workers are fenced out across `slag_outlier_gate` and `catalyst_step_acc`.
+All mutations run inside `BEGIN IMMEDIATE` transactions with `PRAGMA foreign_keys = ON` and `PRAGMA journal_mode = WAL` (for file-backed databases). Commits verify `expected_version` against the latest row in `gasifier_versions`, reject submissions carrying a stale `policy_version`, and enforce idempotency on `reactor_batches(batch_key, payload_digest)`. Rollback and retraction record a new active checkpoint row, mark invalidated batches, and increment `policy_version` monotonically so stale workers are fenced out across `slag_outlier_gate` and `catalyst_step_acc`.
+
+Every mutation leaves exactly one `active` row in `gasifier_versions`. Retraction of a non-tail batch carries the newest still-valid posting forward ("next batch continues from the last valid posting") instead of rewinding the head to a stale parent snapshot. A committed batch stores a frozen receipt, so an idempotent replay returns the original response verbatim without creating a version, even after the live row has been superseded. Missing-key and duplicate retractions raise distinct typed errors (`BatchNotFoundError`, `BatchAlreadyRetractedError`) and never rewrite the active checkpoint.
+
+### 3.6 Overlap-Safe Parallel Commit (`pipeline`)
+
+Independent reactor groups submit concurrently. Preparation (reader masking, anchor moments, exact reduction, alignment) is pure and runs without shared mutable state, so it parallelizes freely. The read-head → gate → step → commit tail is guarded by a per-process lock, keeping the ledger's optimistic `expected_version` compare-and-set as the cross-process arbiter: when another writer's rollback or retraction lands first, the loser re-bases on the freshly committed head (or, on a policy bump, recomputes under the live epoch) rather than publishing weights derived from a stale parent. This keeps serial-equivalent stability while still allowing parallel throughput.
 
 ## 4. Phase-2 Extension Roadmap
 

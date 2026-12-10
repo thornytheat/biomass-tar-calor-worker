@@ -44,6 +44,7 @@ Canonical ordering key across all modules: `(reactor_id, observed_ts, lot_id)`.
    - `status TEXT NOT NULL` (`committed`, `rolled_back`, `retracted`)
    - `lot_keys_json TEXT NOT NULL`
    - `retract_reason TEXT`
+   - `receipt_json TEXT` (frozen JSON receipt of the original commit, returned verbatim on idempotent replay)
 3. **`slag_holds`**:
    - `hold_id INTEGER PRIMARY KEY AUTOINCREMENT`
    - `version INTEGER NOT NULL REFERENCES gasifier_versions(version)`
@@ -79,6 +80,7 @@ Request JSON:
 ```
 Responses:
 - `200 OK`: Commit result with `idempotent_replay`, `version`, `reader`, `alignment`, `ledger`, `slag_gate`, `catalyst_step`.
+  Re-submitting an already-committed `batch_key` with the identical canonical payload replays the originally stored receipt (including its `version`) with `idempotent_replay=true`, regardless of `micro_batch_size`, lot ordering, or a now-stale `expected_version`, and creates **no** new version. A replay whose key was later rolled back or retracted returns `409` `BatchNotActiveError`.
 - `400 Bad Request`: Invalid payload or missing required fields.
 - `409 Conflict`: `VersionConflictError`, `IdempotencyMismatchError`, `StalePolicyVersionError`, or `PolicyFenceError`.
 
@@ -89,6 +91,12 @@ Returns `200 OK` with `rolled_back_to_version`, `new_checkpoint_version`, `new_p
 ### `POST /api/v1/gasifier/retract`
 Request JSON: `{"batch_key": "shift-09-b1", "reason": "late_analyzer_fault"}`.
 Returns `200 OK` with `retracted_batch_key`, `new_checkpoint_version`, `new_policy_version`, `restored_model_state`, `retracted_lot_keys`.
+Retracting a non-tail batch carries the newest still-valid posting forward rather than rewinding to a stale parent; retracting the tail restores its parent snapshot.
+
+Retraction errors are distinct and never mutate the active checkpoint:
+- `404 Not Found` `BatchNotFoundError` — the `batch_key` was never committed.
+- `409 Conflict` `BatchAlreadyRetractedError` — the `batch_key` was already retracted.
+- `409 Conflict` `BatchNotRetractableError` — the `batch_key` was rolled back and is no longer retractable.
 
 ## 4. CLI Contract
 

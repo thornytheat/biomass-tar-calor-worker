@@ -1,9 +1,14 @@
 from biomass_tar_calor.gasifier_ckpt_db.contracts import (
+    BatchAlreadyRetractedError,
+    BatchNotActiveError,
+    BatchNotFoundError,
+    BatchNotRetractableError,
     CommitBatchRequest,
     CommitBatchResult,
     GasifierVersionRow,
     IdempotencyMismatchError,
     ReactorBatchRecord,
+    RetractionError,
     RetractionLedgerReport,
     RollbackReport,
     SlagHoldRecord,
@@ -12,12 +17,17 @@ from biomass_tar_calor.gasifier_ckpt_db.contracts import (
 from biomass_tar_calor.gasifier_ckpt_db.service import GasifierCkptDbService
 
 __all__ = [
+    "BatchAlreadyRetractedError",
+    "BatchNotActiveError",
+    "BatchNotFoundError",
+    "BatchNotRetractableError",
     "CommitBatchRequest",
     "CommitBatchResult",
     "GasifierCkptDbService",
     "GasifierVersionRow",
     "IdempotencyMismatchError",
     "ReactorBatchRecord",
+    "RetractionError",
     "RetractionLedgerReport",
     "RollbackReport",
     "SlagHoldRecord",

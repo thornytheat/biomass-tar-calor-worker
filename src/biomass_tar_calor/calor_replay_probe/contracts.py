@@ -82,6 +82,9 @@ class FaultReplayReport:
     rollback_isolated_pending: bool
     idempotent_replay_verified: bool
     all_passed: bool
+    retraction_error_distinct: bool = True
+    retraction_continues_last_valid: bool = True
+    replay_receipt_exact: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -90,5 +93,8 @@ class FaultReplayReport:
             "late_retraction_exact": self.late_retraction_exact,
             "rollback_isolated_pending": self.rollback_isolated_pending,
             "idempotent_replay_verified": self.idempotent_replay_verified,
+            "retraction_error_distinct": self.retraction_error_distinct,
+            "retraction_continues_last_valid": self.retraction_continues_last_valid,
+            "replay_receipt_exact": self.replay_receipt_exact,
             "all_passed": self.all_passed,
         }

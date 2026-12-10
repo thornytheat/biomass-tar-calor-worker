@@ -8,6 +8,10 @@ from urllib.parse import urlparse
 
 from biomass_tar_calor.catalyst_step_acc.contracts import PolicyFenceError
 from biomass_tar_calor.gasifier_ckpt_db.contracts import (
+    BatchAlreadyRetractedError,
+    BatchNotActiveError,
+    BatchNotFoundError,
+    BatchNotRetractableError,
     IdempotencyMismatchError,
     VersionConflictError,
 )
@@ -62,6 +66,15 @@ class GasifierApiRouter:
 
             return HTTPStatus.NOT_FOUND, {"error": f"Unknown route: {verb} {path}"}
 
+        except BatchNotFoundError as exc:
+            return HTTPStatus.NOT_FOUND, {"error": str(exc), "code": exc.code, "batch_key": exc.batch_key}
+        except (BatchAlreadyRetractedError, BatchNotRetractableError) as exc:
+            return HTTPStatus.CONFLICT, {
+                "error": str(exc), "code": exc.code, "batch_key": exc.batch_key,
+                "status": getattr(exc, "status", None),
+            }
+        except BatchNotActiveError as exc:
+            return HTTPStatus.CONFLICT, {"error": str(exc), "code": exc.code, "batch_key": exc.batch_key}
         except (VersionConflictError, IdempotencyMismatchError, StalePolicyVersionError, PolicyFenceError) as exc:
             return HTTPStatus.CONFLICT, {"error": str(exc), "code": type(exc).__name__}
         except (KeyError, TypeError, ValueError) as exc:

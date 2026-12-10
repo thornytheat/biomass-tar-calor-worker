@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 import random
 import time
 import tracemalloc
@@ -14,7 +15,11 @@ from biomass_tar_calor.calor_replay_probe.contracts import (
 )
 from biomass_tar_calor.catalyst_step_acc.contracts import CalorificModelState, PolicyFenceError
 from biomass_tar_calor.catalyst_step_acc.service import CatalystStepAccService
-from biomass_tar_calor.gasifier_ckpt_db.contracts import CommitBatchRequest
+from biomass_tar_calor.gasifier_ckpt_db.contracts import (
+    BatchAlreadyRetractedError,
+    BatchNotFoundError,
+    CommitBatchRequest,
+)
 from biomass_tar_calor.gasifier_ckpt_db.service import GasifierCkptDbService
 from biomass_tar_calor.reactor_shard_sum.service import ReactorShardSumService
 from biomass_tar_calor.slag_outlier_gate.contracts import StalePolicyVersionError
@@ -201,9 +206,47 @@ class CalorReplayProbeService:
             req = CommitBatchRequest(
                 batch_key="replay-batch-001", payload_digest=self._reader.compute_canonical_digest(active_lots),
                 expected_version=0, policy_version=1, ledger=ledger, model_state=outcome.new_state, slag_audit=audit,
+                receipt={"marker": "original"},
             )
             c1, c2 = db.commit_batch(req), db.commit_batch(req)
-            idempotent_ok = (not c1.idempotent_replay) and c2.idempotent_replay and c1.version_row.version == c2.version_row.version
+            idempotent_ok = (
+                (not c1.idempotent_replay) and c2.idempotent_replay
+                and c1.version_row.version == c2.version_row.version
+            )
+            # A stale ``expected_version`` replay must still return the stored receipt
+            # verbatim and must not create a new version.
+            replay_exact = (
+                c2.receipt is not None and c2.receipt.get("marker") == "original"
+                and db.get_latest_version().version == c1.version_row.version
+            )
+
+            # Commit two followers, then retract the *first* tail batch out of order.
+            f2 = replace(req, batch_key="replay-batch-002", payload_digest="digest-002",
+                         expected_version=c1.version_row.version)
+            f3 = replace(req, batch_key="replay-batch-003", payload_digest="digest-003",
+                         expected_version=c1.version_row.version + 1)
+            db.commit_batch(f2)
+            c3 = db.commit_batch(f3)
+            head_before_retract = db.get_latest_version()
+            rep = db.retract_reactor_batch("replay-batch-002", reason="out_of_order")
+            continues_valid = rep.restored_model_state.weights == c3.version_row.model_state.weights
+
+            # Missing vs duplicate retraction must be distinguishable and side-effect free.
+            distinct = True
+            snapshot = db.get_latest_version()
+            try:
+                db.retract_reactor_batch("replay-batch-002", reason="duplicate")
+            except BatchAlreadyRetractedError:
+                pass
+            except BatchNotFoundError:
+                distinct = False
+            try:
+                db.retract_reactor_batch("never-committed", reason="missing")
+            except BatchNotFoundError:
+                pass
+            except BatchAlreadyRetractedError:
+                distinct = False
+            distinct = distinct and db.get_latest_version() == snapshot
 
             acc.accumulate_shard(acc.compute_grad_shard(pack.rows[:1], policy_version=1))
             rb = db.rollback_to_version(0, reason="fault_replay_isolation")
@@ -219,8 +262,13 @@ class CalorReplayProbeService:
         finally:
             db.close()
 
-        all_passed = parity.all_invariant and stale_rejected and retraction_exact and rollback_isolated and idempotent_ok
+        all_passed = (
+            parity.all_invariant and stale_rejected and retraction_exact and rollback_isolated
+            and idempotent_ok and replay_exact and continues_valid and distinct
+        )
         return FaultReplayReport(
             parity=parity, stale_policy_rejected=stale_rejected, late_retraction_exact=retraction_exact,
-            rollback_isolated_pending=rollback_isolated, idempotent_replay_verified=idempotent_ok, all_passed=all_passed,
+            rollback_isolated_pending=rollback_isolated, idempotent_replay_verified=idempotent_ok,
+            all_passed=all_passed, retraction_error_distinct=distinct,
+            retraction_continues_last_valid=continues_valid, replay_receipt_exact=replay_exact,
         )

@@ -43,9 +43,9 @@ When running `serve`, the service exposes JSON endpoints over `ThreadingHTTPServ
 - `GET /healthz` — Service liveness, latest checkpoint version, active policy generation, and pending accumulator count.
 - `GET /routes` — Structured catalog of supported endpoints.
 - `GET /api/v1/gasifier/versions` — Ordered history of committed, superseded, and retracted checkpoint versions.
-- `POST /api/v1/gasifier/commit` — Run causal slicing, alignment, exact reduction, slag gating, gradient step, and transactional checkpoint commit (`batch_key`, `lots`, `window_cutoff_ts`).
+- `POST /api/v1/gasifier/commit` — Run causal slicing, alignment, exact reduction, slag gating, gradient step, and transactional checkpoint commit (`batch_key`, `lots`, `window_cutoff_ts`). Same `batch_key` + identical payload replays the stored receipt with no new version, independent of micro-batch size or ordering.
 - `POST /api/v1/gasifier/rollback` — Roll back to a prior `target_version`, advance monotonic `policy_version`, and reset downstream accumulators.
-- `POST /api/v1/gasifier/retract` — Retract a committed `batch_key`, restore its parent checkpoint snapshot, and advance the active policy generation.
+- `POST /api/v1/gasifier/retract` — Retract a committed `batch_key`, carry the newest still-valid posting forward, and advance the active policy generation. Missing keys return `404 BatchNotFoundError`; duplicates return `409 BatchAlreadyRetractedError`; neither rewrites the active version.
 
 ## Roadmap & Phase-2 Extension Points
 

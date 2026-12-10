@@ -62,6 +62,36 @@ class MicroBatchGradShard:
     squared_loss_sum: Decimal
     lot_keys: tuple[str, ...]
 
+    def to_dict(self) -> dict[str, Any]:
+        """Lossless JSON-safe encoding so committed shards can be replayed after retraction."""
+        return {
+            "policy_version": self.policy_version,
+            "lot_count": self.lot_count,
+            "total_weight": str(self.total_weight),
+            "grad_w_sum": [str(v) for v in self.grad_w_sum],
+            "grad_b_sum": str(self.grad_b_sum),
+            "squared_loss_sum": str(self.squared_loss_sum),
+            "lot_keys": list(self.lot_keys),
+        }
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any]) -> MicroBatchGradShard:
+        weights = raw["grad_w_sum"]
+        return cls(
+            policy_version=int(raw["policy_version"]),
+            lot_count=int(raw["lot_count"]),
+            total_weight=Decimal(str(raw["total_weight"])),
+            grad_w_sum=(
+                Decimal(str(weights[0])),
+                Decimal(str(weights[1])),
+                Decimal(str(weights[2])),
+                Decimal(str(weights[3])),
+            ),
+            grad_b_sum=Decimal(str(raw["grad_b_sum"])),
+            squared_loss_sum=Decimal(str(raw["squared_loss_sum"])),
+            lot_keys=tuple(str(k) for k in raw.get("lot_keys", ())),
+        )
+
 
 @dataclass(frozen=True)
 class StepCommitOutcome:
