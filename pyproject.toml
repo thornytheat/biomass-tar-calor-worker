@@ -1,0 +1,14 @@
+[build-system]
+requires = []
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "biomass-tar-calor"
+version = "0.1.0"
+description = "Biomass gasifier tar-cracking caloric micro-batch shard aggregation and numerical alignment"
+requires-python = ">=3.11"
+dependencies = []
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
